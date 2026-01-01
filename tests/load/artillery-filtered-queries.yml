@@ -1,0 +1,196 @@
+# Artillery Load Test: Filtered Leaderboard Queries (User Story 4)
+# 
+# Test Objective:
+# - Verify all 9 leaderboard combinations (3 regions × 3 game modes) can handle load
+# - Ensure p95 latency < 150ms under sustained load
+# - Test concurrent queries across all filter combinations
+# 
+# Load Profile:
+# - Warm-up: 10 users/second for 10 seconds
+# - Sustained: 50 users/second for 60 seconds
+# - Spike: 100 users/second for 30 seconds
+#
+# Success Criteria:
+# - p95 latency < 150ms
+# - p99 latency < 300ms
+# - Error rate < 1%
+# - All 9 combinations perform equally well
+
+config:
+  target: "http://localhost:3000"
+  phases:
+    # Warm-up phase
+    - duration: 10
+      arrivalRate: 10
+      name: "Warm-up"
+    
+    # Sustained load
+    - duration: 60
+      arrivalRate: 50
+      name: "Sustained load"
+    
+    # Spike test
+    - duration: 30
+      arrivalRate: 100
+      name: "Spike"
+    
+    # Cool-down
+    - duration: 10
+      arrivalRate: 5
+      name: "Cool-down"
+  
+  processor: "./artillery-helpers.js"
+  
+  # Performance thresholds (fail if exceeded)
+  ensure:
+    p95: 150  # 95th percentile must be under 150ms
+    p99: 300  # 99th percentile must be under 300ms
+    maxErrorRate: 1  # Less than 1% errors
+
+  # Variables for test data
+  variables:
+    regions:
+      - "NA"
+      - "EU"
+      - "ASIA"
+    gameModes:
+      - "competitive"
+      - "casual"
+      - "ranked"
+    topN:
+      - 10
+      - 20
+      - 50
+      - 100
+
+scenarios:
+  # Test 1: Query all 9 combinations sequentially
+  - name: "Sequential queries across all combinations"
+    weight: 30
+    flow:
+      - get:
+          url: "/api/leaderboard/NA/competitive?topN=10"
+          expect:
+            - statusCode: 200
+            - contentType: json
+            - hasProperty: "data.entries"
+      
+      - get:
+          url: "/api/leaderboard/NA/casual?topN=10"
+          expect:
+            - statusCode: 200
+      
+      - get:
+          url: "/api/leaderboard/NA/ranked?topN=10"
+          expect:
+            - statusCode: 200
+      
+      - get:
+          url: "/api/leaderboard/EU/competitive?topN=10"
+          expect:
+            - statusCode: 200
+      
+      - get:
+          url: "/api/leaderboard/EU/casual?topN=10"
+          expect:
+            - statusCode: 200
+      
+      - get:
+          url: "/api/leaderboard/EU/ranked?topN=10"
+          expect:
+            - statusCode: 200
+      
+      - get:
+          url: "/api/leaderboard/ASIA/competitive?topN=10"
+          expect:
+            - statusCode: 200
+      
+      - get:
+          url: "/api/leaderboard/ASIA/casual?topN=10"
+          expect:
+            - statusCode: 200
+      
+      - get:
+          url: "/api/leaderboard/ASIA/ranked?topN=10"
+          expect:
+            - statusCode: 200
+
+  # Test 2: Random combination queries
+  - name: "Random filter combinations"
+    weight: 50
+    flow:
+      - function: "selectRandomFilters"
+      
+      - get:
+          url: "/api/leaderboard/{{ region }}/{{ gameMode }}?topN={{ topN }}"
+          expect:
+            - statusCode: 200
+            - contentType: json
+
+  # Test 3: Heavy region-specific load (NA)
+  - name: "Heavy NA region queries"
+    weight: 10
+    flow:
+      - loop:
+          - get:
+              url: "/api/leaderboard/NA/{{ $randomGameMode }}?topN=10"
+              expect:
+                - statusCode: 200
+          count: 5
+
+  # Test 4: Heavy game mode-specific load (ranked)
+  - name: "Heavy ranked mode queries"
+    weight: 10
+    flow:
+      - loop:
+          - get:
+              url: "/api/leaderboard/{{ $randomRegion }}/ranked?topN=50"
+              expect:
+                - statusCode: 200
+          count: 5
+
+  # Test 5: Large topN queries
+  - name: "Large result set queries"
+    weight: 5
+    flow:
+      - get:
+          url: "/api/leaderboard/{{ $randomRegion }}/{{ $randomGameMode }}?topN=1000"
+          expect:
+            - statusCode: 200
+            - contentType: json
+
+  # Test 6: Error handling (invalid filters)
+  - name: "Invalid filter handling"
+    weight: 2
+    flow:
+      - get:
+          url: "/api/leaderboard/INVALID/competitive"
+          expect:
+            - statusCode: 400
+            - hasProperty: "error.code"
+      
+      - get:
+          url: "/api/leaderboard/NA/invalid_mode"
+          expect:
+            - statusCode: 400
+
+# Custom functions for random selection
+after:
+  flow:
+    - log: "Load test completed"
+
+# Example artillery-helpers.js (create this file):
+# 
+# module.exports = {
+#   selectRandomFilters: function(context, events, done) {
+#     const regions = ['NA', 'EU', 'ASIA'];
+#     const gameModes = ['competitive', 'casual', 'ranked'];
+#     const topNValues = [10, 20, 50, 100];
+#     
+#     context.vars.region = regions[Math.floor(Math.random() * regions.length)];
+#     context.vars.gameMode = gameModes[Math.floor(Math.random() * gameModes.length)];
+#     context.vars.topN = topNValues[Math.floor(Math.random() * topNValues.length)];
+#     
+#     return done();
+#   }
+# };

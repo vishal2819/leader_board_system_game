@@ -1,0 +1,53 @@
+config:
+  target: "http://localhost:3000"
+  phases:
+    - duration: 10
+      arrivalRate: 50
+      name: "Warm up - Cache priming"
+    - duration: 30
+      arrivalRate: 100
+      name: "Sustained load - 1000+ concurrent queries"
+    - duration: 10
+      arrivalRate: 200
+      name: "Spike test - Peak load"
+  processor: "./artillery-processor.js"
+  
+scenarios:
+  - name: "REST Leaderboard Query"
+    weight: 50
+    flow:
+      - get:
+          url: "/api/leaderboard/{{ $pickOne(['NA', 'EU', 'ASIA']) }}/{{ $pickOne(['competitive', 'casual', 'ranked']) }}?topN={{ $randomNumber(10, 100) }}"
+          expect:
+            - statusCode: 200
+            - contentType: json
+            - hasProperty: data.entries
+      - think: 1
+
+  - name: "WebSocket Leaderboard Query"
+    weight: 50
+    engine: socketio
+    flow:
+      - emit:
+          channel: "query-leaderboard"
+          data:
+            region: "{{ $pickOne(['NA', 'EU', 'ASIA']) }}"
+            gameMode: "{{ $pickOne(['competitive', 'casual', 'ranked']) }}"
+            topN: "{{ $randomNumber(10, 100) }}"
+          acknowledge:
+            args:
+              - success: true
+            match:
+              value: true
+      - think: 1
+
+# Performance thresholds
+ensure:
+  p95: 100  # p95 latency must be < 100ms
+  p99: 200  # p99 latency must be < 200ms
+  maxErrorRate: 1  # Max 1% error rate
+
+# Target metrics
+# - Cache hit rate >95% after warm-up phase
+# - Throughput: 1000+ queries per second
+# - Concurrent connections: 1000+

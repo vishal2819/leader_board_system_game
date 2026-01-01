@@ -1,0 +1,38 @@
+config:
+  target: "http://localhost:3000"
+  phases:
+    - duration: 10
+      arrivalRate: 100
+      name: "Warm up"
+    - duration: 30
+      arrivalRate: 333
+      name: "Sustained load - 10k requests/30s"
+    - duration: 10
+      arrivalRate: 500
+      name: "Spike test"
+  processor: "./artillery-processor.js"
+  
+scenarios:
+  - name: "Score Update via WebSocket"
+    engine: socketio
+    flow:
+      - emit:
+          channel: "score-update"
+          data:
+            playerId: "player-{{ $randomString() }}"
+            score: "{{ $randomNumber(0, 100000) }}"
+            region: "{{ $pickOne(['NA', 'EU', 'ASIA']) }}"
+            gameMode: "{{ $pickOne(['competitive', 'casual', 'ranked']) }}"
+            transactionId: "txn-{{ $uuid() }}"
+          acknowledge:
+            args:
+              - success: true
+            match:
+              value: true
+      - think: 1
+
+# Performance thresholds
+ensure:
+  p95: 50  # p95 latency must be < 50ms
+  p99: 100  # p99 latency must be < 100ms
+  maxErrorRate: 1  # Max 1% error rate

@@ -1,0 +1,49 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:6
+    container_name: leaderboard-mongodb
+    ports:
+      - '27017:27017'
+    environment:
+      MONGO_INITDB_DATABASE: leaderboard
+    volumes:
+      - mongodb-data:/data/db
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    networks:
+      - leaderboard-network
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: leaderboard-app
+    ports:
+      - '3000:3000'
+    environment:
+      - NODE_ENV=development
+      - MONGODB_URL=mongodb://mongodb:27017/leaderboard
+      - PORT=3000
+      - LOG_LEVEL=info
+      - DAILY_RESET_TIME=00:00
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    volumes:
+      - ./src:/app/src
+      - ./tests:/app/tests
+    networks:
+      - leaderboard-network
+    command: npm run dev
+
+volumes:
+  mongodb-data:
+
+networks:
+  leaderboard-network:
+    driver: bridge
